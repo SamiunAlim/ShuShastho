@@ -412,8 +412,8 @@ const setLanguage = (next) => {
   $$('a[href^="https://shu-shastho.vercel.app/"]').forEach((a) => { const url = new URL(a.href); url.searchParams.set('lang', lang); a.href = url.href; });
   texts.forEach(([el, bn, en]) => { el.textContent = lang === 'bn' ? bn : en; });
   $('#lang').setAttribute('aria-label', lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখুন');
-  // The buttons say Emergency, as in the app; screen readers and the tooltip also say which number they dial.
-  $$('.sos-call').forEach((a) => { a.title = lang === 'bn' ? 'জরুরি: ৯৯৯ নম্বরে কল' : 'Emergency: calls 999'; a.setAttribute('aria-label', a.title); });
+  // The buttons say Emergency, as in the app; screen readers also say which number they dial.
+  $$('.sos-call').forEach((a) => a.setAttribute('aria-label', lang === 'bn' ? 'জরুরি: ৯৯৯ নম্বরে কল' : 'Emergency: calls 999'));
   drawQueue();
 };
 let saved;
