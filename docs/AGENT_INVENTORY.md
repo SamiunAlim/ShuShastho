@@ -27,8 +27,8 @@ Legend: ✅ role + ownership enforced · ⚠️ partial · ❌ not enforced (fix
 | Recovery check-in | `POST /v1/checkins` | W | checkin | ✅ own |
 | Report viewed / share | `POST /v1/reports/{id}/viewed`, `/share` | W | report | ✅ own |
 | Beds | `GET /v1/beds` | R | beds | public |
-| Hold bed | `POST /v1/beds/requests` | W | beds | ⚠️ anonymous allowed (emergency, by design) |
-| Cancel bed hold | `POST /v1/beds/requests/{id}/cancel` | W | beds | ❌ no auth / owner |
+| Book bed | `POST /v1/beds/requests` | W | beds | ⚠️ anonymous allowed (emergency, by design) |
+| Cancel bed booking | `POST /v1/beds/requests/{id}/cancel` | W | beds | ❌ no auth / owner |
 | Ambulances | `GET /v1/ambulances` | R | ambulance | public |
 | Request ambulance | `POST /v1/ambulances/requests` | W | ambulance | ⚠️ anonymous allowed (by design) |
 | Cancel ambulance | `POST /v1/ambulances/requests/{id}/cancel` | W | ambulance | ❌ no auth / owner |

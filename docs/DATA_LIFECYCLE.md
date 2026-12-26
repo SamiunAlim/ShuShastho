@@ -115,7 +115,7 @@ Database `shushastho` (connection from `MONGODB_URI` in `backend/.env`, which is
 | `conversations` | AI chats: the user's messages, replies and risk; linked to the account when signed in | User | kept (`--chats` clears the demo accounts' chats) |
 | `emergency_alerts` | SOS and red-flag alerts shown to staff | User | yes |
 | `mass_incidents` | "Many victims" reports and each hospital's answer (beds, ambulances) | User | yes |
-| `bed_hospitals`, `bed_requests` | Bed availability; 30-minute holds | Seeded + user | yes |
+| `bed_hospitals`, `bed_requests` | Bed availability; bed bookings | Seeded + user | yes |
 | `ambulances`, `ambulance_requests` | Ambulance services and bookings | Seeded + user | yes |
 | `geo_cache` | Approximate area for a **hashed** IP; expires after a day | User | kept (expires) |
 | `migrations` | Which one-time data migrations ran | System | kept |

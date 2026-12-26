@@ -42,7 +42,7 @@ export type StaffInput = { name: string; phone: string; email: string; staffId: 
 
 export type BedHold = {
   id: string; reference: string; bedType: ApiBedType; patientName: string; phone: string | null;
-  status: string; createdAt: string; expiresAt: string;
+  status: string; createdAt: string;
 };
 export type BedOverview = { hospital: ApiBedHospital; holds: BedHold[] };
 
@@ -116,8 +116,8 @@ export const releaseBedHold = (holdId: string) =>
   apiRequest(`${BASE}/beds/holds/${enc(holdId)}/release`, { method: 'POST' }, isBedOverview);
 
 /*
- * Emergency bed bookings for the front desk and the hospital admin (backend /v1/beds/holds): active 30-minute holds
- * at the caller's own hospital. "Arrived" ends a hold and keeps the bed taken; "release" frees it.
+ * Emergency bed bookings for the front desk and the hospital admin (backend /v1/beds/holds): active bookings
+ * at the caller's own hospital. "Arrived" ends a booking and keeps the bed taken; "release" frees it.
  */
 const isHold = (v: unknown): v is BedHold => isRecord(v) && typeof v.id === 'string' && typeof v.reference === 'string';
 

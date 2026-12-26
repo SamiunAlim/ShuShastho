@@ -1,4 +1,4 @@
-"""Emergency bed bookings (30-minute holds) for the front desk and the hospital admin (app/beds.py, mongomock):
+"""Emergency bed bookings for the front desk and the hospital admin (app/beds.py, mongomock):
 own hospital only, "arrived" keeps the bed taken, "release" frees it, every change in the audit log, other roles
 refused. Also: emergency alerts go to the front desk, not to the hospital admin.
 """
@@ -43,7 +43,7 @@ def test_front_desk_and_admin_see_their_hospital_bookings(client, phone):
     _hold(client, hospital="city-care", kind="general")  # another hospital: never in this list
     rows = client.get(HOLDS, headers=_login(client, phone)).json()
     assert [r["reference"] for r in rows] == [ours["reference"]]
-    assert rows[0]["patientName"] == "Ezaz" and rows[0]["bedType"] == "icu" and rows[0]["expiresAt"]
+    assert rows[0]["patientName"] == "Ezaz" and rows[0]["bedType"] == "icu" and rows[0]["createdAt"]
 
 
 def test_arrived_keeps_the_bed_taken_and_ends_the_hold(client):
@@ -59,6 +59,32 @@ def test_arrived_keeps_the_bed_taken_and_ends_the_hold(client):
     assert client.post(f"{HOLDS}/{hold['id']}/release", headers=desk).status_code == 404
     entry = _audit("bed_hold_arrived")
     assert entry["args"]["reference"] == hold["reference"] and entry["hospitalId"] == "dhaka-medicare"
+
+
+def test_a_booking_has_no_time_limit(client):
+    before = _free(client, "icu")
+    hold = _hold(client)
+    assert "expiresAt" not in hold
+    db.get_db().bed_requests.update_one({"_id": hold["id"]}, {"$set": {"createdAt": "2020-01-01T00:00:00+00:00"}})
+    assert _free(client, "icu") == before - 1
+    assert [h["id"] for h in client.get(HOLDS, headers=_login(client, DESK)).json()] == [hold["id"]]
+
+
+def test_an_old_30_minute_hold_still_runs_out(client):
+    before = _free(client, "icu")
+    hold = _hold(client)
+    db.get_db().bed_requests.update_one({"_id": hold["id"]}, {"$set": {"expiresAt": "2020-01-01T00:00:00+00:00"}})
+    assert _free(client, "icu") == before
+
+
+@pytest.mark.parametrize("action,status", [("arrived", "arrived"), ("release", "released")])
+def test_the_patient_app_sees_when_the_hospital_ends_a_booking(client, action, status):
+    hold = _hold(client)
+    url = f"/v1/beds/requests/{hold['id']}/status"
+    assert client.get(url).json() == {"id": hold["id"], "status": "held"}
+    client.post(f"{HOLDS}/{hold['id']}/{action}", headers=_login(client, DESK))
+    assert client.get(url).json()["status"] == status
+    assert client.get("/v1/beds/requests/unknown/status").status_code == 404
 
 
 def test_release_frees_the_bed(client):

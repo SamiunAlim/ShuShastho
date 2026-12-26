@@ -1,5 +1,5 @@
 """Hospital admin "Manage": their own hospital's doctors (and the doctors' logins), front desk accounts, temporary
-passwords, bed holds, ambulance vehicles and ambulance requests.
+passwords, bed bookings, ambulance vehicles and ambulance requests.
 
 Rules for every route here:
 - Only an approved hospital admin who has set their own password (accounts.current_user + role check).
@@ -424,7 +424,7 @@ def new_temp_password(phone: str, authorization: str | None = Header(default=Non
 
 @router.get("/beds")
 def bed_overview(authorization: str | None = Header(default=None)):
-    """The hospital's bed figures (the same numbers the patient bed finder shows) and its active holds.
+    """The hospital's bed figures (the same numbers the patient bed finder shows) and its active bed bookings.
     Change the figures with PUT /v1/beds/mine."""
     _, hospital_id = _admin(authorization)
     hospital = beds.my_hospital_beds(authorization)

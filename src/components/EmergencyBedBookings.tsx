@@ -7,27 +7,21 @@ import { useLanguage } from '../context/LanguageContext';
 import { usePoll } from '../hooks/usePolling';
 import { isBackendConfigured, type ApiBedType } from '../services/api';
 import { loadHospitalHolds, markHoldArrived, releaseHospitalHold, type BedHold } from '../services/manage';
+import { bookedAtLabel } from '../utils/format';
 import { ConfirmButton, EmptyRow, ErrorNote, SmallButton, SuccessNote, kit, manageErrorText } from './manage/kit';
 import { AppText, BiText, Card } from './ui';
 
 const POLL_MS = 10_000;
 const LABEL: Record<ApiBedType, TranslationKey> = { general: 'bedGeneral', cabin: 'bedCabin', icu: 'bedIcu', ccu: 'bedCcu', nicu: 'bedNicu' };
 
-function clock(iso: string) {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
 /**
  * Emergency bed bookings at the signed-in staff member's own hospital (front desk and hospital admin): the
- * patients' 30-minute holds from the "Emergency beds" screen, polled. "Arrived" ends the hold and keeps the bed
+ * patients' bookings from the "Emergency beds" screen, polled. "Arrived" ends the booking and keeps the bed
  * taken; "Release" (patient not coming) frees the bed again. Needs the backend (nothing is shown in demo mode).
  */
 export function EmergencyBedBookings() {
   const { t, L, nf, tf } = useLanguage();
   const [holds, setHolds] = useState<BedHold[] | null>(null);
-  // When the list was read: "minutes left" is counted from then.
-  const [readAt, setReadAt] = useState(0);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -38,10 +32,7 @@ export function EmergencyBedBookings() {
     inFlight.current = true;
     // A failure keeps the last list (the API client shows the connection banner for network problems).
     loadHospitalHolds()
-      .then((rows) => {
-        setHolds(rows);
-        setReadAt(Date.now());
-      })
+      .then(setHolds)
       .catch(() => undefined)
       .finally(() => {
         inFlight.current = false;
@@ -75,31 +66,28 @@ export function EmergencyBedBookings() {
       {error ? <ErrorNote text={error} /> : null}
       {notice ? <SuccessNote text={notice} /> : null}
       {holds && holds.length === 0 ? <EmptyRow text={t('ebNone')} /> : null}
-      {(holds ?? []).map((hold) => {
-        const minutes = Math.max(0, Math.round((new Date(hold.expiresAt).getTime() - readAt) / 60_000));
-        return (
-          <Card key={hold.id} style={[kit.rowCard, styles.card]}>
-            <View style={kit.rowTop}>
-              <Ionicons name="bed-outline" size={20} color={colors.danger} />
-              <View style={kit.flex}>
-                <AppText style={kit.name}>{hold.patientName || t('ebNoName')}</AppText>
-                <AppText style={kit.meta}>{[hold.reference, t(LABEL[hold.bedType]), hold.phone ? nf(hold.phone) : ''].filter(Boolean).join(' · ')}</AppText>
-                <AppText style={[kit.meta, minutes <= 10 && styles.soon]}>{tf('mgHoldUntil', { time: clock(hold.expiresAt), n: minutes })}</AppText>
-              </View>
+      {(holds ?? []).map((hold) => (
+        <Card key={hold.id} style={[kit.rowCard, styles.card]}>
+          <View style={kit.rowTop}>
+            <Ionicons name="bed-outline" size={20} color={colors.danger} />
+            <View style={kit.flex}>
+              <AppText style={kit.name}>{hold.patientName || t('ebNoName')}</AppText>
+              <AppText style={kit.meta}>{[hold.reference, t(LABEL[hold.bedType]), hold.phone ? nf(hold.phone) : ''].filter(Boolean).join(' · ')}</AppText>
+              <AppText style={kit.meta}>{tf('mgBookedAt', { time: bookedAtLabel(hold.createdAt) })}</AppText>
             </View>
-            <View style={kit.actions}>
-              <SmallButton label={t('ebArrived')} tone="primary" icon="checkmark" disabled={busy === hold.id}
-                onPress={() => act(hold, markHoldArrived, 'ebArrivedDone')} />
-              {hold.phone ? (
-                <SmallButton label={t('ambulanceDispatchCall')} icon="call-outline"
-                  onPress={() => Linking.openURL(`tel:${hold.phone}`).catch(() => undefined)} />
-              ) : null}
-              <ConfirmButton label={t('mgRelease')} confirmLabel={t('mgReleaseConfirm')} disabled={busy === hold.id}
-                onConfirm={() => act(hold, releaseHospitalHold, 'mgHoldReleased')} />
-            </View>
-          </Card>
-        );
-      })}
+          </View>
+          <View style={kit.actions}>
+            <SmallButton label={t('ebArrived')} tone="primary" icon="checkmark" disabled={busy === hold.id}
+              onPress={() => act(hold, markHoldArrived, 'ebArrivedDone')} />
+            {hold.phone ? (
+              <SmallButton label={t('ambulanceDispatchCall')} icon="call-outline"
+                onPress={() => Linking.openURL(`tel:${hold.phone}`).catch(() => undefined)} />
+            ) : null}
+            <ConfirmButton label={t('mgRelease')} confirmLabel={t('mgReleaseConfirm')} disabled={busy === hold.id}
+              onConfirm={() => act(hold, releaseHospitalHold, 'mgHoldReleased')} />
+          </View>
+        </Card>
+      ))}
     </View>
   );
 }
@@ -108,5 +96,4 @@ const styles = StyleSheet.create({
   wrap: { gap: 10 },
   heading: { color: colors.danger, fontSize: 16, lineHeight: 24, fontWeight: '700' },
   card: { borderColor: '#F6C9CF' }, // same as the open ambulance requests
-  soon: { color: colors.danger, fontWeight: '600' },
 });
