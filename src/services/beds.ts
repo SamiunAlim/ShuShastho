@@ -4,6 +4,7 @@ import {
   ApiError,
   cancelBedRequest,
   fetchBedHospitals,
+  fetchBedRequestStatus,
   isBackendConfigured,
   isDemoMode,
   postBedRequest,
@@ -16,8 +17,8 @@ import { CATALOG_HOSPITALS, type BedType, type Hospital, type HospitalBeds } fro
 
 /**
  * Emergency bed finder data: free general beds, cabins, ICU, CCU and NICU at Dhaka hospitals.
- * - Backend configured: GET /v1/beds (MongoDB `bed_hospitals`), and bed holds via POST /v1/beds/requests.
- * - Demo mode (or no backend): the mock list below; holds only change the numbers on this device.
+ * - Backend configured: GET /v1/beds (MongoDB `bed_hospitals`), and bed bookings via POST /v1/beds/requests.
+ * - Demo mode (or no backend): the mock list below; bookings only change the numbers on this device.
  * All bed figures are fictional demo data; so are all hospital names except BIRDEM (real, see mock.ts).
  */
 export type BedHospital = Omit<Hospital, 'beds'> & { beds: HospitalBeds };
@@ -25,7 +26,6 @@ export type BedHold = ApiBedRequest;
 export type BedsStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type BedsState = { status: BedsStatus; hospitals: BedHospital[]; loadedAt: number | null; hold: BedHold | null };
 
-export const HOLD_MINUTES = 30;
 const HOLD_KEY = 'shushastho.bedHold';
 
 /** Emergency-only hospitals across Dhaka (same as backend/app/beds.py EMERGENCY_HOSPITALS). */
@@ -197,7 +197,9 @@ function saveHold(hold: BedHold | null) {
   (hold ? AsyncStorage.setItem(HOLD_KEY, JSON.stringify(hold)) : AsyncStorage.removeItem(HOLD_KEY)).catch(() => undefined);
 }
 
-const isActive = (hold: BedHold | null) => !!hold && hold.status === 'held' && new Date(hold.expiresAt).getTime() > Date.now();
+/** A booking stays active until it is cancelled or the hospital ends it; only old 30-minute holds have `expiresAt`. */
+const isActive = (hold: BedHold | null) => !!hold && hold.status === 'held'
+  && (!hold.expiresAt || new Date(hold.expiresAt).getTime() > Date.now());
 
 let restored = false;
 function restoreHold() {
@@ -206,16 +208,38 @@ function restoreHold() {
   AsyncStorage.getItem(HOLD_KEY)
     .then((raw) => {
       const hold = raw ? (JSON.parse(raw) as BedHold) : null;
-      if (isActive(hold)) set({ hold });
-      else if (raw) saveHold(null);
+      if (isActive(hold)) {
+        set({ hold });
+        if (isBackendConfigured()) syncHold();
+      } else if (raw) saveHold(null);
     })
     .catch(() => undefined);
+}
+
+/** Drops the booking on this device once the hospital has ended it (patient arrived, or released). */
+function syncHold() {
+  const id = state.hold?.id;
+  if (!id || id.startsWith('local-')) return;
+  const drop = () => {
+    if (state.hold?.id !== id) return;
+    set({ hold: null });
+    saveHold(null);
+  };
+  fetchBedRequestStatus(id)
+    .then(({ status }) => {
+      if (status !== 'held') drop();
+    })
+    .catch((error) => {
+      // Unknown on the server (demo data was reset). Any other failure keeps the booking on the screen.
+      if (error instanceof ApiError && error.code === 'hold_not_active') drop();
+    });
 }
 
 /** Loads (or refreshes) the bed list. Never rejects. */
 export function loadBeds(): Promise<void> {
   restoreHold();
   if (!isBackendConfigured()) return Promise.resolve();
+  syncHold();
   if (pending) return pending;
   if (state.status !== 'ready') set({ status: 'loading' });
   pending = fetchBedHospitals()
@@ -236,7 +260,7 @@ subscribeRetry(() => {
 
 export type HoldResult = { ok: true; hold: BedHold } | { ok: false; reason: 'no_bed_free' | 'has_hold' | 'failed' };
 
-/** Holds one bed of this type for HOLD_MINUTES. One active hold per device. */
+/** Books one bed of this type directly. One active booking per device. */
 export async function holdBed(hospital: BedHospital, bedType: BedType, patient: { name?: string; phone?: string }): Promise<HoldResult> {
   if (isActive(state.hold)) return { ok: false, reason: 'has_hold' };
   if (!isBackendConfigured()) {
@@ -245,7 +269,7 @@ export async function holdBed(hospital: BedHospital, bedType: BedType, patient: 
     const hold: BedHold = {
       id: `local-${now.getTime()}`, reference: `BED-${1000 + Math.floor(Math.random() * 9000)}`,
       hospitalId: hospital.id, hospitalName: hospital.name, bedType, status: 'held',
-      createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + HOLD_MINUTES * 60_000).toISOString(),
+      createdAt: now.toISOString(),
     };
     changeFree(hospital.id, bedType, -1);
     set({ hold });
@@ -270,7 +294,7 @@ export async function holdBed(hospital: BedHospital, bedType: BedType, patient: 
   }
 }
 
-/** Gives the held bed back. */
+/** Cancels the booking: the bed is free again. */
 export async function releaseHold(): Promise<boolean> {
   const hold = state.hold;
   if (!hold) return true;
@@ -278,7 +302,7 @@ export async function releaseHold(): Promise<boolean> {
     try {
       await cancelBedRequest(hold.id);
     } catch (error) {
-      // Already expired / cancelled on the server: just forget it here.
+      // Already ended / cancelled on the server: just forget it here.
       if (!(error instanceof ApiError && error.status === 404)) return false;
     }
     set({ hold: null });
@@ -309,7 +333,7 @@ export function useBeds(): BedsState & { activeHold: BedHold | null } {
     loadBeds();
     const timer = setInterval(() => {
       loadBeds();
-      // An expired hold disappears from the screen (the server releases the bed on its side).
+      // An old 30-minute hold that ran out disappears from the screen.
       if (state.hold && !isActive(state.hold)) {
         if (!isBackendConfigured()) changeFree(state.hold.hospitalId, state.hold.bedType, 1);
         set({ hold: null });

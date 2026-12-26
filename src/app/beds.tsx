@@ -10,6 +10,7 @@ import { useApproxLocation } from '../hooks/useApproxLocation';
 import { holdBed, loadBeds, releaseHold, useBeds, type BedHospital } from '../services/beds';
 import { BED_TYPES, timeLabel, type BedType } from '../services/mock';
 import { call999 } from '../utils/emergency';
+import { bookedAtLabel } from '../utils/format';
 import { distanceKm } from '../utils/geo';
 import { goBack } from '../utils/navigation';
 
@@ -25,7 +26,7 @@ type Pick = { hospitalId: string; type: BedType } | null;
 
 const hhmm = (date: Date) => `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
 
-/** Emergency bed finder: free general beds, cabins, ICU, CCU and NICU at Dhaka hospitals, with a 30-minute bed hold. */
+/** Emergency bed finder: free general beds, cabins, ICU, CCU and NICU at Dhaka hospitals, booked directly. */
 export default function BedsScreen() {
   const { language, t, tf, L, nf } = useLanguage();
   const { session } = useAuth();
@@ -99,7 +100,7 @@ export default function BedsScreen() {
             <AppText style={styles.refLabel}>{t('bedsHoldRef')}</AppText>
             <AppText style={styles.refValue}>{hold.reference}</AppText>
           </View>
-          <AppText style={styles.meta}>{tf('bedsHoldUntil', { time: timeLabel(hhmm(new Date(hold.expiresAt)))[language] })}</AppText>
+          <AppText style={styles.meta}>{tf('bedsHoldNote', { time: bookedAtLabel(hold.createdAt) })}</AppText>
           <View style={styles.holdActions}>
             {heldHospital ? (
               <Pressable accessibilityRole="button" onPress={() => openMap(heldHospital.lat, heldHospital.lng)} style={[styles.smallButton, styles.smallPrimary]}>

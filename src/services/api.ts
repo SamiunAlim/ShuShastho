@@ -497,7 +497,10 @@ export type ApiBedHospital = Omit<ApiHospital, 'beds'> & {
 };
 export type ApiBedRequest = {
   id: string; reference: string; hospitalId: string; hospitalName: Localized; bedType: ApiBedType;
-  status: 'held' | 'cancelled' | 'expired'; createdAt: string; expiresAt: string;
+  /** 'held' = booked and still open. */
+  status: 'held' | 'arrived' | 'released' | 'cancelled' | 'expired'; createdAt: string;
+  /** Only on requests from when a bed was held for 30 minutes; a booking has no time limit. */
+  expiresAt?: string;
 };
 
 const isBedHospital = (v: unknown) => isRecord(v) && typeof v.id === 'string' && isRecord(v.name) && isRecord(v.beds);
@@ -507,7 +510,7 @@ export function fetchBedHospitals(): Promise<ApiBedHospital[]> {
   return request('/v1/beds', { method: 'GET' }, isArrayOf<ApiBedHospital>(isBedHospital), { auth: false });
 }
 
-/** POST /v1/beds/requests: holds one bed for 30 minutes. 409 no_bed_free when it was just taken. */
+/** POST /v1/beds/requests: books one bed. 409 no_bed_free when it was just taken. */
 export function postBedRequest(body: { hospitalId: string; bedType: ApiBedType; patientName?: string; phone?: string }) {
   return request('/v1/beds/requests', { method: 'POST', body: JSON.stringify(body) },
     (v): v is { request: ApiBedRequest; hospital: ApiBedHospital } =>
@@ -515,10 +518,16 @@ export function postBedRequest(body: { hospitalId: string; bedType: ApiBedType; 
     { auth: false, sendToken: true });
 }
 
-/** POST /v1/beds/requests/{id}/cancel: gives the held bed back. */
+/** POST /v1/beds/requests/{id}/cancel: cancels the booking and frees the bed. */
 export function cancelBedRequest(id: string) {
   return request(`/v1/beds/requests/${encodeURIComponent(id)}/cancel`, { method: 'POST' },
     (v): v is { ok: boolean } => isRecord(v) && v.ok === true, { auth: false, sendToken: true });
+}
+
+/** GET /v1/beds/requests/{id}/status: is this booking still open, or has the hospital ended it? 404 when unknown. */
+export function fetchBedRequestStatus(id: string) {
+  return request(`/v1/beds/requests/${encodeURIComponent(id)}/status`, { method: 'GET' },
+    (v): v is { id: string; status: ApiBedRequest['status'] } => isRecord(v) && typeof v.status === 'string', { auth: false });
 }
 /* ------------------------------ Ambulances ------------------------------ */
 export type ApiAmbulanceType = 'basic' | 'ac' | 'icu';

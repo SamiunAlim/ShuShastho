@@ -6,6 +6,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { usePoll } from '../../hooks/usePolling';
 import type { ApiBedType } from '../../services/api';
 import { loadBedOverview, releaseBedHold, saveBedFigures, type BedOverview } from '../../services/manage';
+import { bookedAtLabel } from '../../utils/format';
 import { AppText, Card } from '../ui';
 import { ConfirmButton, EmptyRow, ErrorNote, Input, PanelHead, SmallButton, SuccessNote, kit, manageErrorText } from './kit';
 
@@ -13,23 +14,16 @@ import { ConfirmButton, EmptyRow, ErrorNote, Input, PanelHead, SmallButton, Succ
 const ORDER: ApiBedType[] = ['general', 'icu', 'nicu', 'cabin', 'ccu'];
 const LABEL: Record<ApiBedType, TranslationKey> = { general: 'bedGeneral', cabin: 'bedCabin', icu: 'bedIcu', ccu: 'bedCcu', nicu: 'bedNicu' };
 
-function clock(iso: string) {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-/** Bed figures of the admin's hospital (the patient "Emergency beds" screen shows these same numbers) and its holds. */
+/** Bed figures of the admin's hospital (the patient "Emergency beds" screen shows these same numbers) and its bookings. */
 export function BedsPanel() {
   const { t, L, nf, tf } = useLanguage();
   const [data, setData] = useState<BedOverview | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
-  // When the list was read: "minutes left" is counted from then (refreshed every 15 s).
-  const [readAt, setReadAt] = useState(0);
 
   const load = useCallback(() => {
-    loadBedOverview().then((next) => { setData(next); setReadAt(Date.now()); setError(''); }).catch((e) => setError(manageErrorText(e, t)));
+    loadBedOverview().then((next) => { setData(next); setError(''); }).catch((e) => setError(manageErrorText(e, t)));
   }, [t]);
   usePoll(load, 15_000);
 
@@ -39,7 +33,6 @@ export function BedsPanel() {
     releaseBedHold(holdId)
       .then((next) => {
         setData(next);
-        setReadAt(Date.now());
         setNotice(tf('mgHoldReleased', { ref: reference }));
       })
       .catch((e) => {
@@ -71,22 +64,19 @@ export function BedsPanel() {
       <PanelHead title={L('mgHolds')} count={data?.holds.length} />
       <AppText style={kit.meta}>{t('mgHoldsNote')}</AppText>
       {data && data.holds.length === 0 ? <EmptyRow text={t('mgNoHolds')} /> : null}
-      {(data?.holds ?? []).map((hold) => {
-        const minutes = Math.max(0, Math.round((new Date(hold.expiresAt).getTime() - readAt) / 60_000));
-        return (
-          <Card key={hold.id} style={kit.rowCard}>
-            <View style={kit.rowTop}>
-              <View style={kit.flex}>
-                <AppText style={kit.name}>{hold.reference} · {t(LABEL[hold.bedType])}</AppText>
-                <AppText style={kit.meta}>{[hold.patientName || '—', hold.phone ? nf(hold.phone) : ''].filter(Boolean).join(' · ')}</AppText>
-                <AppText style={kit.meta}>{tf('mgHoldUntil', { time: clock(hold.expiresAt), n: minutes })}</AppText>
-              </View>
-              <ConfirmButton label={t('mgRelease')} confirmLabel={t('mgReleaseConfirm')} disabled={busy === hold.id}
-                onConfirm={() => release(hold.id, hold.reference)} />
+      {(data?.holds ?? []).map((hold) => (
+        <Card key={hold.id} style={kit.rowCard}>
+          <View style={kit.rowTop}>
+            <View style={kit.flex}>
+              <AppText style={kit.name}>{hold.reference} · {t(LABEL[hold.bedType])}</AppText>
+              <AppText style={kit.meta}>{[hold.patientName || '—', hold.phone ? nf(hold.phone) : ''].filter(Boolean).join(' · ')}</AppText>
+              <AppText style={kit.meta}>{tf('mgBookedAt', { time: bookedAtLabel(hold.createdAt) })}</AppText>
             </View>
-          </Card>
-        );
-      })}
+            <ConfirmButton label={t('mgRelease')} confirmLabel={t('mgReleaseConfirm')} disabled={busy === hold.id}
+              onConfirm={() => release(hold.id, hold.reference)} />
+          </View>
+        </Card>
+      ))}
     </View>
   );
 }

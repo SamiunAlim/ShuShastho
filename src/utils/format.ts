@@ -70,3 +70,11 @@ export function normalizePhone(input: string): string | null {
 export function isValidEmail(input: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input.trim());
 }
+
+/** "16:05", or "25/12, 16:05" when that was not today: an open bed booking can be older than a day. */
+export function bookedAtLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return d.toDateString() === new Date().toDateString() ? time : `${d.getDate()}/${d.getMonth() + 1}, ${time}`;
+}

@@ -395,8 +395,8 @@ def p_hold_bed(ctx: Ctx, a: dict) -> dict:
     if free <= 0:
         raise ToolError("No bed of this type is free there", "সেখানে এই ধরনের বেড খালি নেই", "no_bed_free")
     args = {"hospitalId": h["_id"], "bedType": kind, "patientName": str(a.get("patientName") or "")[:80]}
-    en = f"Hold one {kind.upper()} bed at {_loc(h['name'])} for 30 minutes ({free} free now)."
-    bn = f"{_loc(h['name'], 'bn')}-এ একটি {kind.upper()} বেড ৩০ মিনিটের জন্য ধরে রাখবেন (এখন {_bn(free)}টি খালি)।"
+    en = f"Book one {kind.upper()} bed at {_loc(h['name'])} ({free} free now)."
+    bn = f"{_loc(h['name'], 'bn')}-এ একটি {kind.upper()} বেড বুক করবেন (এখন {_bn(free)}টি খালি)।"
     return _pending(args, en, bn, {"type": "bed_hold", "hospital": h["name"], "bedType": kind, "free": free})
 
 
@@ -404,7 +404,7 @@ def r_hold_bed(ctx: Ctx, a: dict) -> dict:
     out = _call(beds.request_bed, beds.BedRequestIn(**a), authorization=ctx.authorization)
     req = out["request"]
     data = {"requestId": req["id"], "reference": req["reference"], "hospital": req["hospitalName"],
-            "bedType": req["bedType"], "expiresAt": req["expiresAt"]}
+            "bedType": req["bedType"]}
     return _result(data, {"type": "bed_hold", **data, "route": "/beds"})
 
 
@@ -412,9 +412,9 @@ def p_cancel_bed_hold(ctx: Ctx, a: dict) -> dict:
     holds = _call(beds.my_bed_holds, authorization=ctx.authorization)
     hold = next((h for h in holds if h["id"] == a.get("requestId")), None) or (holds[0] if len(holds) == 1 else None)
     if hold is None:
-        raise ToolError("No active bed hold of yours found", "আপনার কোনো চালু বেড হোল্ড নেই", "not_found")
-    en = f"Cancel bed hold {hold['reference']} at {_loc(hold['hospitalName'])}."
-    bn = f"{_loc(hold['hospitalName'], 'bn')}-এর বেড হোল্ড {hold['reference']} বাতিল করবেন।"
+        raise ToolError("No active bed booking of yours found", "আপনার কোনো চালু বেড বুকিং নেই", "not_found")
+    en = f"Cancel bed booking {hold['reference']} at {_loc(hold['hospitalName'])}."
+    bn = f"{_loc(hold['hospitalName'], 'bn')}-এর বেড বুকিং {hold['reference']} বাতিল করবেন।"
     return _pending({"requestId": hold["id"]}, en, bn, {"type": "bed_hold", "reference": hold["reference"],
                                                          "hospital": hold["hospitalName"], "bedType": hold["bedType"]})
 
@@ -1301,11 +1301,11 @@ def r_set_staff_active(ctx: Ctx, a: dict) -> dict:
 
 def t_bed_holds(ctx: Ctx, a: dict) -> dict:
     out = _call(manage.bed_overview, authorization=ctx.authorization)
-    holds = [{k: h[k] for k in ("id", "reference", "bedType", "patientName", "expiresAt")} for h in out["holds"]]
-    lines = [f"{h['reference']} · {h['bedType'].upper()} · {h['patientName'] or '—'} · until {h['expiresAt'][11:16]} UTC"
+    holds = [{k: h[k] for k in ("id", "reference", "bedType", "patientName", "createdAt")} for h in out["holds"]]
+    lines = [f"{h['reference']} · {h['bedType'].upper()} · {h['patientName'] or '—'} · booked {h['createdAt'][11:16]} UTC"
              for h in holds]
     return _result({"holds": holds, "beds": out["hospital"]["beds"]},
-                   _manage_card("Bed holds (30 min)", "বেড হোল্ড (৩০ মিনিট)", lines or ["No active holds"]))
+                   _manage_card("Bed bookings", "বেড বুকিং", lines or ["No active bookings"]))
 
 
 def p_release_bed_hold(ctx: Ctx, a: dict) -> dict:
@@ -1313,12 +1313,12 @@ def p_release_bed_hold(ctx: Ctx, a: dict) -> dict:
     key = str(a.get("holdId") or a.get("reference") or "").strip().upper()
     hold = next((h for h in holds if key and (h["id"].upper() == key or h["reference"].upper() == key)), None)
     if hold is None:
-        raise ToolError("Hold not found: call bed_holds", "হোল্ড পাওয়া যায়নি", "hold_not_active")
+        raise ToolError("Booking not found: call bed_holds", "বুকিং পাওয়া যায়নি", "hold_not_active")
     who = hold["patientName"] or "no name"
     return _pending({"holdId": hold["id"]},
-                    f"Release hold {hold['reference']} ({hold['bedType'].upper()}, {who}): the bed becomes free again.",
-                    f"হোল্ড {hold['reference']} ({hold['bedType'].upper()}) ছেড়ে দেবেন: বেডটি আবার খালি হবে।",
-                    _manage_card("Release bed hold", "বেড হোল্ড ছাড়ুন", [hold["reference"]]))
+                    f"Release bed booking {hold['reference']} ({hold['bedType'].upper()}, {who}): the bed becomes free again.",
+                    f"বুকিং {hold['reference']} ({hold['bedType'].upper()}) ছেড়ে দেবেন: বেডটি আবার খালি হবে।",
+                    _manage_card("Release bed booking", "বেড বুকিং ছাড়ুন", [hold["reference"]]))
 
 
 def r_release_bed_hold(ctx: Ctx, a: dict) -> dict:
@@ -1487,11 +1487,11 @@ TOOLS: list[Tool] = [
     Tool("find_beds", "Hospitals with free emergency beds (general, cabin, icu, ccu, nicu).", "খালি জরুরি বেড খোঁজে",
          obj({"bedType": s("Bed type", BED_TYPES), "area": s("Area, e.g. Dhanmondi")}), PATIENT, "read", t_find_beds,
          screen="/beds"),
-    Tool("hold_bed", "Hold one bed for 30 minutes (after confirmation).", "৩০ মিনিটের জন্য বেড ধরে রাখে",
+    Tool("hold_bed", "Book one emergency bed (after confirmation). The booking has no time limit.", "জরুরি বেড বুক করে",
          obj({"hospitalId": s("Hospital id from find_beds"), "bedType": s("Bed type", BED_TYPES),
               "patientName": s("Patient's name if not the user")}, ["hospitalId", "bedType"]),
          PATIENT, "write", r_hold_bed, p_hold_bed, "/beds"),
-    Tool("cancel_bed_hold", "Cancel the user's bed hold.", "বেড হোল্ড বাতিল", obj({"requestId": s("Hold id")}),
+    Tool("cancel_bed_hold", "Cancel the user's bed booking.", "বেড বুকিং বাতিল", obj({"requestId": s("Booking id")}),
          PATIENT, "write", r_cancel_bed_hold, p_cancel_bed_hold, "/beds"),
     Tool("find_ambulances", "Ambulance services with a free vehicle (basic, ac, icu).", "খালি অ্যাম্বুলেন্স খোঁজে",
          obj({"type": s("Type", ["basic", "ac", "icu"])}), PATIENT, "read", t_find_ambulances, screen="/ambulance"),
@@ -1626,10 +1626,10 @@ TOOLS: list[Tool] = [
          "ফ্রন্ট ডেস্ক বন্ধ / চালু",
          obj({"phone": s("Phone from manage_staff"), "name": s("Name if no phone"), "active": ACTIVE_FLAG}, ["active"]),
          H_ADMIN, "write", r_set_staff_active, p_set_staff_active, MANAGE_SCREEN),
-    Tool("bed_holds", "Active 30-minute bed holds at the admin's hospital, and its bed figures.", "বেড হোল্ডের তালিকা",
+    Tool("bed_holds", "Active emergency bed bookings at the admin's hospital, and its bed figures.", "বেড বুকিংয়ের তালিকা",
          obj(), H_ADMIN, "read", t_bed_holds, screen=MANAGE_SCREEN),
-    Tool("release_bed_hold", "Release a bed hold so the bed is free again (after confirmation).", "বেড হোল্ড ছেড়ে দেওয়া",
-         obj({"holdId": s("Hold id"), "reference": s("Reference, e.g. BED-1234")}), H_ADMIN, "write",
+    Tool("release_bed_hold", "Release a bed booking so the bed is free again (after confirmation).", "বেড বুকিং ছেড়ে দেওয়া",
+         obj({"holdId": s("Booking id"), "reference": s("Reference, e.g. BED-1234")}), H_ADMIN, "write",
          r_release_bed_hold, p_release_bed_hold, MANAGE_SCREEN),
     Tool("ambulance_fleet", "The admin's ambulance vehicles (type, plate, driver, status) and open ambulance requests.",
          "অ্যাম্বুলেন্স ও রিকোয়েস্ট", obj(), H_ADMIN, "read", t_ambulance_fleet, screen=MANAGE_SCREEN),
